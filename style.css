@@ -1,0 +1,43 @@
+/* Auto Memory Lorebook 设置面板样式 */
+#auto_memory_settings .inline-drawer-content {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px 4px;
+}
+
+#auto_memory_settings .am-label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    font-size: 13px;
+}
+
+#auto_memory_settings .am-hint {
+    font-size: 12px;
+    opacity: 0.7;
+    line-height: 1.5;
+}
+
+#auto_memory_settings .am-textarea {
+    width: 100%;
+    margin-top: 4px;
+    font-family: inherit;
+    font-size: 12.5px;
+    resize: vertical;
+}
+
+#auto_memory_settings select,
+#auto_memory_settings input[type="text"] {
+    flex: 1;
+    min-width: 120px;
+}
+
+#auto_memory_settings .am-actions {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-top: 4px;
+}
