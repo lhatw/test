@@ -1,12 +1,14 @@
-/* Auto Memory Lorebook 设置面板样式 */
-#auto_memory_settings .inline-drawer-content {
+/* AML (Auto Memory Lorebook) 设置面板样式 —— 深色主题适配 */
+/* 注意：选择器需与 index.js 中的面板 ID (aml_settings) 保持一致 */
+
+#aml_settings .inline-drawer-content {
     display: flex;
     flex-direction: column;
     gap: 8px;
     padding: 10px 4px;
 }
 
-#auto_memory_settings .am-label {
+#aml_settings .am-label {
     display: flex;
     align-items: center;
     gap: 8px;
@@ -14,30 +16,93 @@
     font-size: 13px;
 }
 
-#auto_memory_settings .am-hint {
+#aml_settings .am-hint {
     font-size: 12px;
-    opacity: 0.7;
+    opacity: 0.65;
     line-height: 1.5;
 }
 
-#auto_memory_settings .am-textarea {
-    width: 100%;
-    margin-top: 4px;
+/* 所有输入控件统一为深色，避免刺眼白框 */
+#aml_settings input[type="text"],
+#aml_settings input[type="number"],
+#aml_settings textarea,
+#aml_settings select {
+    background-color: var(--aml-input-bg, rgba(12, 12, 16, 0.75));
+    color: var(--aml-input-fg, #e6e6e6);
+    border: 1px solid var(--aml-input-border, rgba(255, 255, 255, 0.16));
+    border-radius: 4px;
+    padding: 4px 7px;
     font-family: inherit;
     font-size: 12.5px;
+    outline: none;
+}
+
+#aml_settings input[type="text"]:focus,
+#aml_settings input[type="number"]:focus,
+#aml_settings textarea:focus,
+#aml_settings select:focus {
+    border-color: var(--aml-input-focus, #7a9cff);
+}
+
+/* 数字与文本输入框尺寸 */
+#aml_settings input[type="number"] {
+    flex: 0 0 auto;
+    width: 5.5em;
+}
+
+#aml_settings input[type="text"] {
+    flex: 1;
+    min-width: 110px;
+}
+
+#aml_settings select {
+    flex: 1;
+    width: 100%;
+    min-width: 160px;
+}
+
+#aml_settings .am-textarea {
+    display: block;
+    width: 100%;
+    margin-top: 4px;
+    min-height: 130px;
+    line-height: 1.55;
     resize: vertical;
 }
 
-#auto_memory_settings select,
-#auto_memory_settings input[type="text"] {
-    flex: 1;
-    min-width: 120px;
+#aml_settings #aml_currentBook {
+    font-size: 11.5px;
+    opacity: 0.75;
+    padding: 3px 6px;
+    border-left: 2px solid var(--aml-input-focus, #7a9cff);
+    word-break: break-all;
 }
 
-#auto_memory_settings .am-actions {
+#aml_settings .am-actions {
     display: flex;
     align-items: center;
     gap: 12px;
     flex-wrap: wrap;
     margin-top: 4px;
+}
+
+/* 诊断输出框：深色常驻，可复制，长文本自动换行 */
+#aml_settings .am-diag {
+    display: block;
+    width: 100%;
+    box-sizing: border-box;
+    margin: 0;
+    padding: 8px 10px;
+    background-color: var(--aml-input-bg, rgba(12, 12, 16, 0.75));
+    color: var(--aml-input-fg, #d8e0ff);
+    border: 1px solid var(--aml-input-border, rgba(255, 255, 255, 0.16));
+    border-radius: 4px;
+    font-family: ui-monospace, Menlo, Consolas, monospace;
+    font-size: 11.5px;
+    line-height: 1.5;
+    white-space: pre-wrap;
+    word-break: break-all;
+    max-height: 220px;
+    overflow: auto;
+    user-select: text;
 }
