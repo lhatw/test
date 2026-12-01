@@ -70,6 +70,14 @@
     resize: vertical;
 }
 
+#aml_settings #aml_currentBook {
+    font-size: 11.5px;
+    opacity: 0.75;
+    padding: 3px 6px;
+    border-left: 2px solid var(--aml-input-focus, #7a9cff);
+    word-break: break-all;
+}
+
 #aml_settings .am-actions {
     display: flex;
     align-items: center;
