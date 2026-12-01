@@ -34,6 +34,7 @@ import {
 // 常量
 // ---------------------------------------------------------------------------
 const MODULE_NAME = 'auto_memory_lorebook';
+const PLUGIN_VERSION = '1.1.0';                   // 与 manifest.json 的 version 保持一致
 const COUNT_KEY = 'autoMemory_roundCount';       // 存于 chatMetadata：当前轮次计数
 const ROLLING_COMMENT = '💾 自动记忆·滚动摘要';    // rolling 模式条目标记
 const APPEND_PREFIX = '💾 自动记忆·';              // append 模式条目标记前缀
@@ -312,7 +313,7 @@ function registerSlashCommands() {
                 callback: () => {
                     const s = getSettings();
                     const panelOK = $('#auto_memory_settings').length > 0;
-                    return `自动记忆插件已加载 ✅ | 设置面板: ${panelOK ? '已注入' : '未注入(重试中)'} | 目标世界书: ${s.worldBookName} | 每 ${s.interval} 轮总结`;
+                    return `自动记忆插件 v${PLUGIN_VERSION} 已加载 ✅ | 设置面板: ${panelOK ? '已注入' : '未注入(重试中)'} | 目标世界书: ${s.worldBookName} | 每 ${s.interval} 轮总结`;
                 },
                 helpString: '诊断自动记忆插件的加载与面板状态。',
             }));
@@ -381,7 +382,7 @@ async function injectSettingsUI() {
     const $panel = $(`
         <div id="auto_memory_settings" class="inline-drawer">
             <div class="inline-drawer-toggle inline-drawer-header">
-                <b>🧠 自动记忆世界书</b>
+                <b>🧠 自动记忆世界书 v${PLUGIN_VERSION}</b>
                 <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
             </div>
             <div class="inline-drawer-content">
@@ -438,7 +439,7 @@ function init() {
     eventSource.on(event_types.GENERATION_ENDED, onGenerationEnded);
     registerSlashCommands();
     injectSettingsUI();
-    console.log('[AutoMemory] 已加载：每', getSettings().interval, '轮总结一次，目标世界书「', getSettings().worldBookName, '」。');
+    console.log(`[AutoMemory] v${PLUGIN_VERSION} 已加载：每 ${getSettings().interval} 轮总结一次，目标世界书「${getSettings().worldBookName}」。`);
 }
 
 // APP_READY 时初始化；同时加幂等兜底，防止扩展加载晚于该事件导致不初始化。
