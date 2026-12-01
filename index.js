@@ -1,7 +1,8 @@
 /**
- * AML (Auto Memory Lorebook) —— 自动记忆世界书 v1.6.2
+ * AML (Auto Memory Lorebook) —— 自动记忆世界书 v1.6.3
  * 每隔 N 轮对话，让 AI 在后台总结关键内容，写入（或新建）一本记忆世界书。
  *
+ * 【v1.6.3 关键改动】诊断增加世界书存在性与条目数检查，区分"计划书名"和"已创建的世界书"。
  * 【v1.6.2 关键改动】兼容酒馆标准消息字段 mes（此前只认 message/content/text/body/value，导致读不到对话文本）。
  * 【v1.6.1 关键改动】诊断信息改为弹窗 + 设置面板内常驻显示（移动端斜杠命令回显常不显示）。
  * 【v1.6.0 关键改动】兼容移动端客户端不同的消息字段名，新增 /aml-debug 诊断命令。
@@ -26,7 +27,7 @@ function getST() {
 // ---------------------------------------------------------------------------
 const MODULE_NAME = 'aml';
 const LEGACY_MODULE_NAME = 'auto_memory_lorebook';  // 迁移旧设置用
-const PLUGIN_VERSION = '1.6.2';
+const PLUGIN_VERSION = '1.6.3';
 const COUNT_KEY = 'aml_roundCount';
 const LEGACY_COUNT_KEY = 'autoMemory_roundCount';  // 迁移旧计数用
 const ROLLING_COMMENT = '💾 AML·滚动摘要';
@@ -293,6 +294,24 @@ function resolveBookName(settings) {
     return parts.join('_');
 }
 
+// 诊断用：检查当前会话世界书是否真的已创建、里面有几条
+async function bookStatusLine(settings) {
+    const book = resolveBookName(settings);
+    let exist = false;
+    let count = 0;
+    let err = '';
+    try {
+        const data = await loadWorld(book);
+        if (data && data.entries) {
+            exist = true;
+            count = Object.keys(data.entries).length;
+        }
+    } catch (e) {
+        err = ` (查询失败:${e?.message || e})`;
+    }
+    return `当前会话世界书: ${book} | 已创建: ${exist ? '是' : '否'} | 条目: ${count}${err}`;
+}
+
 // 从一条消息对象里尽力取出文本（兼容不同客户端的字段名）
 function extractMessageText(m) {
     if (!m || typeof m !== 'object') return '';
@@ -483,17 +502,16 @@ function registerSlashCommands() {
         await doSummarize(true);
         return 'AML：已触发记忆总结。';
     };
-    const statusCallback = () => {
+    const statusCallback = async () => {
         const s = getSettings();
         const panelOK = (typeof jQuery !== 'undefined' && jQuery('#aml_settings').length > 0)
             || (typeof document !== 'undefined' && !!document.getElementById('aml_settings'));
-        const book = resolveBookName(s);
-        const text = `AML v${PLUGIN_VERSION} 已加载 ✅ | 面板: ${panelOK ? '已注入' : '未注入(重试中)'} | 当前会话世界书: ${book} | 每 ${s.interval} 轮总结`;
+        const text = `AML v${PLUGIN_VERSION} 已加载 ✅ | 面板: ${panelOK ? '已注入' : '未注入(重试中)'} | ${await bookStatusLine(s)} | 每 ${s.interval} 轮总结`;
         showDiag(text);
         return text;
     };
     // 诊断：暴露会话消息结构，定位"读不到对话内容"问题
-    const debugCallback = () => {
+    const debugCallback = async () => {
         const c = getST() || {};
         const list = Array.isArray(c.chat) ? c.chat : (typeof chat !== 'undefined' && Array.isArray(chat) ? chat : []);
         const head = list.slice(-3).map((m) => {
@@ -510,6 +528,7 @@ function registerSlashCommands() {
             `消息条数: ${list.length}`,
             `可读文本总长: ${dialogueLen}`,
             `计数(${COUNT_KEY}): ${meta[COUNT_KEY] ?? 0}`,
+            await bookStatusLine(getSettings()),
             `最近3条: ${head.join(' || ')}`,
         ].join('\n');
         showDiag(text);
@@ -573,7 +592,7 @@ function bindAllSettings($panel) {
     bindSetting($panel, 'summaryPrompt', 'summaryPrompt');
     bindSetting($panel, 'mode', 'mode');
     $panel.find('#aml_summarize_now').off('click').on('click', async () => { await doSummarize(true); });
-    $panel.find('#aml_show_diag').off('click').on('click', () => {
+    $panel.find('#aml_show_diag').off('click').on('click', async () => {
         const c = getST() || {};
         const list = Array.isArray(c.chat) ? c.chat : (typeof chat !== 'undefined' && Array.isArray(chat) ? chat : []);
         const head = list.slice(-3).map((m) => {
@@ -590,6 +609,7 @@ function bindAllSettings($panel) {
             `消息条数: ${list.length}`,
             `可读文本总长: ${dialogueLen}`,
             `计数(${COUNT_KEY}): ${meta[COUNT_KEY] ?? 0}`,
+            await bookStatusLine(getSettings()),
             `最近3条: ${head.join(' || ')}`,
         ].join('\n'));
     });
