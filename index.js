@@ -1,7 +1,8 @@
 /**
- * AML (Auto Memory Lorebook) —— 自动记忆世界书 v1.6.6
+ * AML (Auto Memory Lorebook) —— 自动记忆世界书 v1.6.7
  * 每隔 N 轮对话，让 AI 在后台总结关键内容，写入（或新建）一本记忆世界书。
  *
+ * 【v1.6.7 关键改动】摘要可配置独立 API（端点/Key/模型），开启后不走酒馆主 API。
  * 【v1.6.6 关键改动】摘要日期只取对话中出现的日期，移除系统当天日期注入；对话无日期时标"时间未明"。
  * 【v1.6.5 关键改动】摘要时间改为具体日期，新增 {{date}} 占位符由插件注入当天日期。
  * 【v1.6.4 关键改动】摘要提示词改为 20 字以内极简格式，必须包含时间与主要人物事件。
@@ -30,7 +31,7 @@ function getST() {
 // ---------------------------------------------------------------------------
 const MODULE_NAME = 'aml';
 const LEGACY_MODULE_NAME = 'auto_memory_lorebook';  // 迁移旧设置用
-const PLUGIN_VERSION = '1.6.6';
+const PLUGIN_VERSION = '1.6.7';
 const COUNT_KEY = 'aml_roundCount';
 const LEGACY_COUNT_KEY = 'autoMemory_roundCount';  // 迁移旧计数用
 const ROLLING_COMMENT = '💾 AML·滚动摘要';
@@ -66,6 +67,10 @@ const DEFAULTS = Object.freeze({
     constant: true,
     maxMessages: 30,
     summaryPrompt: DEFAULT_PROMPT,
+    customApiEnabled: false,    // 开启后摘要走自定义 API，不消耗酒馆主 API
+    apiEndpoint: 'https://api.openai.com/v1/chat/completions',
+    apiKey: '',
+    apiModel: 'gpt-4o-mini',
 });
 
 let isSummarizing = false;
@@ -413,6 +418,38 @@ async function writeAppend(bookName, summary, settings) {
 }
 
 // ---------------------------------------------------------------------------
+// 自定义摘要 API（OpenAI 兼容 /chat/completions）
+// ---------------------------------------------------------------------------
+async function callCustomApi(prompt, settings) {
+    const endpoint = String(settings.apiEndpoint || '').trim();
+    const key = String(settings.apiKey || '').trim();
+    const model = String(settings.apiModel || '').trim() || 'gpt-4o-mini';
+    if (!endpoint || !key) throw new Error('自定义 API 未配置完整（端点或 API Key 为空）');
+    const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${key}`,
+        },
+        body: JSON.stringify({
+            model,
+            messages: [{ role: 'user', content: prompt }],
+            temperature: 0.2,
+            stream: false,
+        }),
+    });
+    if (!res.ok) {
+        let detail = '';
+        try { detail = JSON.stringify(await res.json()).slice(0, 200); } catch (_) { /* ignore */ }
+        throw new Error(`自定义 API 请求失败: HTTP ${res.status} ${detail}`);
+    }
+    const json = await res.json();
+    const text = json?.choices?.[0]?.message?.content ?? json?.choices?.[0]?.text ?? json?.content ?? '';
+    if (typeof text !== 'string' || !text.trim()) throw new Error('自定义 API 返回为空');
+    return text;
+}
+
+// ---------------------------------------------------------------------------
 // 核心：生成摘要
 // ---------------------------------------------------------------------------
 async function doSummarize(manual = false) {
@@ -450,17 +487,21 @@ async function doSummarize(manual = false) {
             .replaceAll('{{dialogue}}', dialogue);
 
         notify('info', '正在后台生成记忆摘要…');
-        const generate = c && typeof c.generateQuietPrompt === 'function'
-            ? c.generateQuietPrompt
-            : (typeof generateQuietPrompt !== 'undefined' ? generateQuietPrompt : null);
-        if (!generate) throw new Error('无法获取 generateQuietPrompt，请确认酒馆已就绪');
-
-        const raw = await generate({
-            quietPrompt: prompt,
-            quietToLoud: false,
-            skipWIAN: true,
-            removeReasoning: true,
-        });
+        let raw;
+        if (settings.customApiEnabled) {
+            raw = await callCustomApi(prompt, settings);
+        } else {
+            const generate = c && typeof c.generateQuietPrompt === 'function'
+                ? c.generateQuietPrompt
+                : (typeof generateQuietPrompt !== 'undefined' ? generateQuietPrompt : null);
+            if (!generate) throw new Error('无法获取 generateQuietPrompt，请确认酒馆已就绪');
+            raw = await generate({
+                quietPrompt: prompt,
+                quietToLoud: false,
+                skipWIAN: true,
+                removeReasoning: true,
+            });
+        }
         const summary = stripHtml(raw);
         if (!summary) {
             notify('error', '摘要生成失败：模型返回为空。');
@@ -608,6 +649,10 @@ function bindAllSettings($panel) {
     bindSetting($panel, 'maxMessages', 'maxMessages');
     bindSetting($panel, 'summaryPrompt', 'summaryPrompt');
     bindSetting($panel, 'mode', 'mode');
+    bindSetting($panel, 'customApiEnabled', 'customApiEnabled');
+    bindSetting($panel, 'apiEndpoint', 'apiEndpoint');
+    bindSetting($panel, 'apiKey', 'apiKey');
+    bindSetting($panel, 'apiModel', 'apiModel');
     $panel.find('#aml_summarize_now').off('click').on('click', async () => { await doSummarize(true); });
     $panel.find('#aml_show_diag').off('click').on('click', async () => {
         const c = getST() || {};
@@ -693,6 +738,11 @@ function injectSettingsUI() {
                 <label class="am-label"><input type="checkbox" id="aml_constant"> 常驻注入 constant（每条都带入，推荐开启）</label>
                 <label class="am-label">每次取样消息数：<input type="number" id="aml_maxMessages" min="1" max="200" style="width:5em"></label>
                 <label class="am-label">摘要提示词：<textarea id="aml_summaryPrompt" rows="9" class="am-textarea"></textarea></label>
+                <div class="am-hint" style="margin-top:8px">摘要 API（可选）：开启后总结走你自己的 API，不消耗酒馆主 API；Key 仅保存在本地酒馆设置里。</div>
+                <label class="am-label"><input type="checkbox" id="aml_customApiEnabled"> 使用自定义 API 生成摘要</label>
+                <label class="am-label">API 端点：<input type="text" id="aml_apiEndpoint" placeholder="https://api.openai.com/v1/chat/completions"></label>
+                <label class="am-label">API Key：<input type="password" id="aml_apiKey" placeholder="sk-..."></label>
+                <label class="am-label">模型名：<input type="text" id="aml_apiModel" placeholder="gpt-4o-mini"></label>
                 <div class="am-actions">
                     <button id="aml_summarize_now" class="menu_button">立即总结一次</button>
                     <button id="aml_show_diag" class="menu_button">查看诊断</button>
