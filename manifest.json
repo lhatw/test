@@ -1,0 +1,11 @@
+{
+    "display_name": "Auto Memory Lorebook",
+    "loading_order": 100,
+    "js": "index.js",
+    "css": "style.css",
+    "author": "Personal use",
+    "version": "1.0.0",
+    "minimum_client_version": "1.11.0",
+    "homePage": "",
+    "auto_update": false
+}
