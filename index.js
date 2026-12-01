@@ -10,6 +10,9 @@
  * 依赖：已配置好可用的模型 API（摘要生成走 generateQuietPrompt，会额外消耗 token）。
  */
 
+// 使用绝对路径导入（SillyTavern 将 public/ 作为 web 根目录）。
+// 这样无论扩展被安装在 third-party/ 还是 data/<user>/extensions/，
+// 都不会因相对层级不同而加载失败（此前用 ../../../../ 在移动端客户端会失效）。
 import {
     generateQuietPrompt,
     eventSource,
@@ -21,20 +24,20 @@ import {
     chat,
     characters,
     name1,
-} from '../../../../script.js';
+} from '/scripts/script.js';
 
 import {
     loadWorldInfo,
     saveWorldInfo,
     createWorldInfoEntry,
     updateWorldInfoList,
-} from '../../../../scripts/world-info.js';
+} from '/scripts/world-info.js';
 
 // ---------------------------------------------------------------------------
 // 常量
 // ---------------------------------------------------------------------------
 const MODULE_NAME = 'auto_memory_lorebook';
-const PLUGIN_VERSION = '1.1.0';                   // 与 manifest.json 的 version 保持一致
+const PLUGIN_VERSION = '1.2.0';                   // 与 manifest.json 的 version 保持一致
 const COUNT_KEY = 'autoMemory_roundCount';       // 存于 chatMetadata：当前轮次计数
 const ROLLING_COMMENT = '💾 自动记忆·滚动摘要';    // rolling 模式条目标记
 const APPEND_PREFIX = '💾 自动记忆·';              // append 模式条目标记前缀
