@@ -1,7 +1,8 @@
 /**
- * AML (Auto Memory Lorebook) —— 自动记忆世界书 v1.6.4
+ * AML (Auto Memory Lorebook) —— 自动记忆世界书 v1.6.5
  * 每隔 N 轮对话，让 AI 在后台总结关键内容，写入（或新建）一本记忆世界书。
  *
+ * 【v1.6.5 关键改动】摘要时间改为具体日期，新增 {{date}} 占位符由插件注入当天日期。
  * 【v1.6.4 关键改动】摘要提示词改为 20 字以内极简格式，必须包含时间与主要人物事件。
  * 【v1.6.3 关键改动】诊断增加世界书存在性与条目数检查，区分"计划书名"和"已创建的世界书"。
  * 【v1.6.2 关键改动】兼容酒馆标准消息字段 mes（此前只认 message/content/text/body/value，导致读不到对话文本）。
@@ -28,28 +29,32 @@ function getST() {
 // ---------------------------------------------------------------------------
 const MODULE_NAME = 'aml';
 const LEGACY_MODULE_NAME = 'auto_memory_lorebook';  // 迁移旧设置用
-const PLUGIN_VERSION = '1.6.4';
+const PLUGIN_VERSION = '1.6.5';
 const COUNT_KEY = 'aml_roundCount';
 const LEGACY_COUNT_KEY = 'autoMemory_roundCount';  // 迁移旧计数用
 const ROLLING_COMMENT = '💾 AML·滚动摘要';
 const APPEND_PREFIX = '💾 AML·';
 const MAX_APPEND_ENTRIES = 20;
 
-const DEFAULT_PROMPT = `你是记忆压缩助手。把已有摘要与新增对话合并成一条极简长期记忆。
+const DEFAULT_PROMPT = `你是记忆归档助手。把已有摘要与新增对话合并成一条带具体日期的极简长期记忆。
 
 要求：
-1. 只用中文输出，总长不超过 20 个汉字（标点不计入）。
-2. 必须包含：发生时间 + 主要人物 + 核心事件。对话中无明确时间时用"当前"或"近日"。
-3. 若提供了已有摘要，保留其中仍重要的时间与人物事件并合并；信息冲突时以新增对话为准。
-4. 只输出摘要正文，不要解释、标题、编号、Markdown 或引号。
+1. 只用中文输出，总长不超过 20 个汉字（日期数字与标点不计入）。
+2. 时间必须写具体日期（YYYY-MM-DD 或 X月X日）：优先使用对话中明确出现的日期；若对话未提及，使用 {{date}}（今天日期）。不要写"昨日/当前/近日"等模糊词。
+3. 必须同时包含主要人物与核心事件。
+4. 若提供了已有摘要，保留其中仍重要的日期、人物与事件并合并；信息冲突时以新增对话为准。
+5. 只输出摘要正文，不要解释、标题、编号、Markdown 或引号。
 
-示例：昨夜樱雪与我在后山遭黑衣人袭击
+示例：2026-12-01 樱雪与我在后山遭黑衣人袭击
 
 【已有摘要】
 {{old}}
 
 【本次新增对话】
 {{dialogue}}
+
+【今天日期】
+{{date}}
 
 【最新摘要】`;
 
@@ -138,10 +143,10 @@ function getSettings() {
     if (!promptMigrated) {
         promptMigrated = true;
         const p = String(s.summaryPrompt || '');
-        if (p.includes('600 字以内') || p.includes('你是一个记忆整理助手')) {
+        if (p.includes('600 字以内') || p.includes('你是一个记忆整理助手') || p.includes('你是记忆压缩助手')) {
             s.summaryPrompt = DEFAULT_PROMPT;
             saveSettings();
-            console.log('[AML] 已将旧摘要提示词迁移为 20 字极简模板。');
+            console.log('[AML] 已将旧摘要提示词迁移为带具体日期的 20 字极简模板。');
         }
     }
     return s;
@@ -442,9 +447,12 @@ async function doSummarize(manual = false) {
             oldSummary = stripHtml(entry?.content || '');
         }
 
+        const today = new Date();
+        const dateStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
         const prompt = String(settings.summaryPrompt || DEFAULT_PROMPT)
             .replaceAll('{{old}}', oldSummary || '（无）')
-            .replaceAll('{{dialogue}}', dialogue);
+            .replaceAll('{{dialogue}}', dialogue)
+            .replaceAll('{{date}}', dateStr);
 
         notify('info', '正在后台生成记忆摘要…');
         const generate = c && typeof c.generateQuietPrompt === 'function'
