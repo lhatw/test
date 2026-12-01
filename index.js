@@ -36,9 +36,11 @@ import {
 // ---------------------------------------------------------------------------
 // 常量
 // ---------------------------------------------------------------------------
-const MODULE_NAME = 'auto_memory_lorebook';
-const PLUGIN_VERSION = '1.2.0';                   // 与 manifest.json 的 version 保持一致
-const COUNT_KEY = 'autoMemory_roundCount';       // 存于 chatMetadata：当前轮次计数
+const MODULE_NAME = 'aml';                       // 简写标识（原 auto_memory_lorebook）
+const LEGACY_MODULE_NAME = 'auto_memory_lorebook'; // 旧标识：仅用于迁移旧设置
+const PLUGIN_VERSION = '1.3.0';                   // 与 manifest.json 的 version 保持一致
+const COUNT_KEY = 'aml_roundCount';              // 存于 chatMetadata：当前轮次计数
+const LEGACY_COUNT_KEY = 'autoMemory_roundCount';// 旧计数键：仅用于迁移
 const ROLLING_COMMENT = '💾 自动记忆·滚动摘要';    // rolling 模式条目标记
 const APPEND_PREFIX = '💾 自动记忆·';              // append 模式条目标记前缀
 const MAX_APPEND_ENTRIES = 20;                    // append 模式最多保留条目数
@@ -62,7 +64,7 @@ const DEFAULT_PROMPT = `你是一个记忆整理助手。请阅读以下角色�
 const DEFAULTS = Object.freeze({
     enabled: true,
     interval: 3,
-    worldBookName: 'AutoMemory',
+    worldBookName: 'AML',
     autoBind: true,
     mode: 'rolling',        // rolling | append
     constant: true,         // 条目是否常驻注入
@@ -78,7 +80,13 @@ let uiInjected = false;
 // ---------------------------------------------------------------------------
 function getSettings() {
     if (!extensionSettings[MODULE_NAME]) {
-        extensionSettings[MODULE_NAME] = structuredClone(DEFAULTS);
+        // 迁移：把旧标识下的设置搬到新标识，避免改名后用户配置丢失
+        const legacy = extensionSettings[LEGACY_MODULE_NAME];
+        if (legacy && typeof legacy === 'object') {
+            extensionSettings[MODULE_NAME] = { ...structuredClone(DEFAULTS), ...legacy };
+        } else {
+            extensionSettings[MODULE_NAME] = structuredClone(DEFAULTS);
+        }
     }
     const s = extensionSettings[MODULE_NAME];
     for (const key of Object.keys(DEFAULTS)) {
@@ -128,7 +136,7 @@ async function ensureWorldBook(name) {
         data = { entries: {} };
         await saveWorldInfo(name, data, true);
         await updateWorldInfoList();
-        console.log(`[AutoMemory] 已新建世界书：${name}`);
+        console.log(`[AML] 已新建世界书：${name}`);
     }
     return data;
 }
@@ -218,7 +226,7 @@ async function doSummarize(manual = false) {
 
     isSummarizing = true;
     try {
-        const bookName = String(settings.worldBookName || 'AutoMemory').trim() || 'AutoMemory';
+        const bookName = String(settings.worldBookName || 'AML').trim() || 'AML';
         const dialogue = getRecentDialogue(settings.maxMessages);
         if (!dialogue) {
             if (manual) toastr.warning('没有可总结的对话内容。');
@@ -258,10 +266,10 @@ async function doSummarize(manual = false) {
 
         if (settings.autoBind) await bindWorldBookToChat(bookName);
 
-        console.log('[AutoMemory] 摘要已写入世界书：', bookName, '\n', summary);
+        console.log('[AML] 摘要已写入世界书：', bookName, '\n', summary);
         toastr.success(`记忆已更新 → 世界书「${bookName}」`);
     } catch (err) {
-        console.error('[AutoMemory] 生成摘要时出错：', err);
+        console.error('[AML] 生成摘要时出错：', err);
         toastr.error(`自动记忆出错：${err?.message || err}`);
     } finally {
         isSummarizing = false;
@@ -276,6 +284,10 @@ async function onGenerationEnded() {
     if (!settings.enabled || isSummarizing) return;   // 忽略自己触发的 quiet generation
 
     if (!chatMetadata) return;
+    // 迁移旧计数键
+    if (chatMetadata[COUNT_KEY] == null && chatMetadata[LEGACY_COUNT_KEY] != null) {
+        chatMetadata[COUNT_KEY] = chatMetadata[LEGACY_COUNT_KEY];
+    }
     const count = (Number(chatMetadata[COUNT_KEY]) || 0) + 1;
     chatMetadata[COUNT_KEY] = count;
 
@@ -293,36 +305,37 @@ async function onGenerationEnded() {
 // ---------------------------------------------------------------------------
 function registerSlashCommands() {
     try {
+        const summarizeCallback = async () => {
+            await doSummarize(true);
+            return 'AML：已触发记忆总结。';
+        };
+        const statusCallback = () => {
+            const s = getSettings();
+            const panelOK = $('#auto_memory_settings').length > 0;
+            return `AML v${PLUGIN_VERSION} 已加载 ✅ | 设置面板: ${panelOK ? '已注入' : '未注入(重试中)'} | 目标世界书: ${s.worldBookName} | 每 ${s.interval} 轮总结`;
+        };
+
         if (typeof SlashCommandParser !== 'undefined' && typeof SlashCommand !== 'undefined') {
+            // 主命令 /aml，旧命令 /summarize-now 作为别名保留
             SlashCommandParser.addCommandObject(SlashCommand.fromProps({
-                name: 'summarize-now',
-                callback: async () => {
-                    await doSummarize(true);
-                    return '已触发记忆总结。';
-                },
-                helpString: '立即生成一次记忆摘要并写入记忆世界书。',
+                name: 'aml',
+                aliases: ['summarize-now'],
+                callback: summarizeCallback,
+                helpString: 'AML：立即生成一次记忆摘要并写入记忆世界书。',
+            }));
+            // 诊断命令 /aml-status，旧命令 /am-status 作为别名保留
+            SlashCommandParser.addCommandObject(SlashCommand.fromProps({
+                name: 'aml-status',
+                aliases: ['am-status'],
+                callback: statusCallback,
+                helpString: 'AML：诊断插件加载与面板状态。',
             }));
         } else if (typeof registerSlashCommand === 'function') {
-            registerSlashCommand('summarize-now', async () => {
-                await doSummarize(true);
-                return '已触发记忆总结。';
-            }, '立即生成一次记忆摘要并写入记忆世界书。');
-        }
-
-        // 诊断命令：确认插件是否加载、面板是否注入
-        if (typeof SlashCommandParser !== 'undefined' && typeof SlashCommand !== 'undefined') {
-            SlashCommandParser.addCommandObject(SlashCommand.fromProps({
-                name: 'am-status',
-                callback: () => {
-                    const s = getSettings();
-                    const panelOK = $('#auto_memory_settings').length > 0;
-                    return `自动记忆插件 v${PLUGIN_VERSION} 已加载 ✅ | 设置面板: ${panelOK ? '已注入' : '未注入(重试中)'} | 目标世界书: ${s.worldBookName} | 每 ${s.interval} 轮总结`;
-                },
-                helpString: '诊断自动记忆插件的加载与面板状态。',
-            }));
+            registerSlashCommand('aml', summarizeCallback, 'AML：立即生成一次记忆摘要并写入记忆世界书。');
+            registerSlashCommand('aml-status', statusCallback, 'AML：诊断插件加载与面板状态。');
         }
     } catch (err) {
-        console.warn('[AutoMemory] 斜杠命令注册失败（不影响自动总结）：', err);
+        console.warn('[AML] 斜杠命令注册失败（不影响自动总结）：', err);
     }
 }
 
@@ -366,10 +379,10 @@ async function injectSettingsUI() {
     if (!mount || !mount.length) {
         uiRetryCount++;
         if (uiRetryCount <= UI_MAX_RETRIES) {
-            console.warn(`[AutoMemory] 设置面板挂载点未就绪，第 ${uiRetryCount} 次重试...`);
+            console.warn(`[AML] 设置面板挂载点未就绪，第 ${uiRetryCount} 次重试...`);
             setTimeout(() => injectSettingsUI(), 1000);
         } else {
-            console.error('[AutoMemory] 放弃注入设置面板：找不到挂载点。自动总结功能仍可用，可用 /summarize-now 手动触发。');
+            console.error('[AML] 放弃注入设置面板：找不到挂载点。自动总结功能仍可用，可用 /aml 手动触发。');
         }
         return;
     }
@@ -378,14 +391,14 @@ async function injectSettingsUI() {
     if ($('#auto_memory_settings').length) {
         uiInjected = true;
         bindAllSettings($('#auto_memory_settings'));
-        console.log('[AutoMemory] 设置面板已存在，跳过重建。');
+        console.log('[AML] 设置面板已存在，跳过重建。');
         return;
     }
 
     const $panel = $(`
         <div id="auto_memory_settings" class="inline-drawer">
             <div class="inline-drawer-toggle inline-drawer-header">
-                <b>🧠 自动记忆世界书 v${PLUGIN_VERSION}</b>
+                <b>🧠 AML 自动记忆世界书 v${PLUGIN_VERSION}</b>
                 <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
             </div>
             <div class="inline-drawer-content">
@@ -405,7 +418,7 @@ async function injectSettingsUI() {
                 <label class="am-label">摘要提示词：<textarea id="am_summaryPrompt" rows="9" class="am-textarea"></textarea></label>
                 <div class="am-actions">
                     <button id="am_summarize_now" class="menu_button">立即总结一次</button>
-                    <span class="am-hint">或输入斜杠命令 /summarize-now</span>
+                    <span class="am-hint">或输入斜杠命令 /aml</span>
                 </div>
             </div>
         </div>`);
@@ -417,7 +430,7 @@ async function injectSettingsUI() {
 
     uiInjected = true;
     uiRetryCount = 0;
-    console.log('[AutoMemory] 设置面板已加载。');
+    console.log('[AML] 设置面板已加载。');
 }
 
 function bindAllSettings($panel) {
@@ -442,7 +455,7 @@ function init() {
     eventSource.on(event_types.GENERATION_ENDED, onGenerationEnded);
     registerSlashCommands();
     injectSettingsUI();
-    console.log(`[AutoMemory] v${PLUGIN_VERSION} 已加载：每 ${getSettings().interval} 轮总结一次，目标世界书「${getSettings().worldBookName}」。`);
+    console.log(`[AML] v${PLUGIN_VERSION} 已加载：每 ${getSettings().interval} 轮总结一次，目标世界书「${getSettings().worldBookName}」。`);
 }
 
 // APP_READY 时初始化；同时加幂等兜底，防止扩展加载晚于该事件导致不初始化。
