@@ -304,6 +304,19 @@ function registerSlashCommands() {
                 return '已触发记忆总结。';
             }, '立即生成一次记忆摘要并写入记忆世界书。');
         }
+
+        // 诊断命令：确认插件是否加载、面板是否注入
+        if (typeof SlashCommandParser !== 'undefined' && typeof SlashCommand !== 'undefined') {
+            SlashCommandParser.addCommandObject(SlashCommand.fromProps({
+                name: 'am-status',
+                callback: () => {
+                    const s = getSettings();
+                    const panelOK = $('#auto_memory_settings').length > 0;
+                    return `自动记忆插件已加载 ✅ | 设置面板: ${panelOK ? '已注入' : '未注入(重试中)'} | 目标世界书: ${s.worldBookName} | 每 ${s.interval} 轮总结`;
+                },
+                helpString: '诊断自动记忆插件的加载与面板状态。',
+            }));
+        }
     } catch (err) {
         console.warn('[AutoMemory] 斜杠命令注册失败（不影响自动总结）：', err);
     }
@@ -328,8 +341,42 @@ function bindSetting($root, id, key, onChange) {
     });
 }
 
+let uiRetryCount = 0;
+const UI_MAX_RETRIES = 30;   // 最多重试 30 次 × 1s = 30s
+
 async function injectSettingsUI() {
     if (uiInjected) return;
+
+    // 用更全面的选择器寻找挂载点，兼容不同版本/移动端客户端的 DOM
+    const selectors = [
+        '#extensions_settings2',
+        '#extensions_settings',
+        '#extensions_settings2 .inline-drawer-content',
+        '#extensions_menu',
+    ];
+    let mount = null;
+    for (const sel of selectors) {
+        const $cand = $(sel);
+        if ($cand.length) { mount = $cand.first(); break; }
+    }
+    if (!mount || !mount.length) {
+        uiRetryCount++;
+        if (uiRetryCount <= UI_MAX_RETRIES) {
+            console.warn(`[AutoMemory] 设置面板挂载点未就绪，第 ${uiRetryCount} 次重试...`);
+            setTimeout(() => injectSettingsUI(), 1000);
+        } else {
+            console.error('[AutoMemory] 放弃注入设置面板：找不到挂载点。自动总结功能仍可用，可用 /summarize-now 手动触发。');
+        }
+        return;
+    }
+
+    // 已注入则只重新绑定，避免重复添加
+    if ($('#auto_memory_settings').length) {
+        uiInjected = true;
+        bindAllSettings($('#auto_memory_settings'));
+        console.log('[AutoMemory] 设置面板已存在，跳过重建。');
+        return;
+    }
 
     const $panel = $(`
         <div id="auto_memory_settings" class="inline-drawer">
@@ -359,13 +406,17 @@ async function injectSettingsUI() {
             </div>
         </div>`);
 
-    const mount = $('#extensions_settings2').length ? $('#extensions_settings2') : $('#extensions_settings');
-    if (!mount.length) {
-        console.warn('[AutoMemory] 找不到设置面板挂载点，稍后重试。');
-        return;
-    }
     mount.append($panel);
 
+    bindAllSettings($panel);
+    $panel.find('#am_summarize_now').off('click').on('click', async () => { await doSummarize(true); });
+
+    uiInjected = true;
+    uiRetryCount = 0;
+    console.log('[AutoMemory] 设置面板已加载。');
+}
+
+function bindAllSettings($panel) {
     bindSetting($panel, 'enabled', 'enabled');
     bindSetting($panel, 'interval', 'interval');
     bindSetting($panel, 'worldBookName', 'worldBookName');
@@ -374,11 +425,6 @@ async function injectSettingsUI() {
     bindSetting($panel, 'maxMessages', 'maxMessages');
     bindSetting($panel, 'summaryPrompt', 'summaryPrompt');
     bindSetting($panel, 'mode', 'mode');
-
-    $panel.find('#am_summarize_now').on('click', async () => { await doSummarize(true); });
-
-    uiInjected = true;
-    console.log('[AutoMemory] 设置面板已加载。');
 }
 
 // ---------------------------------------------------------------------------
