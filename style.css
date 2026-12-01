@@ -85,3 +85,24 @@
     flex-wrap: wrap;
     margin-top: 4px;
 }
+
+/* 诊断输出框：深色常驻，可复制，长文本自动换行 */
+#aml_settings .am-diag {
+    display: block;
+    width: 100%;
+    box-sizing: border-box;
+    margin: 0;
+    padding: 8px 10px;
+    background-color: var(--aml-input-bg, rgba(12, 12, 16, 0.75));
+    color: var(--aml-input-fg, #d8e0ff);
+    border: 1px solid var(--aml-input-border, rgba(255, 255, 255, 0.16));
+    border-radius: 4px;
+    font-family: ui-monospace, Menlo, Consolas, monospace;
+    font-size: 11.5px;
+    line-height: 1.5;
+    white-space: pre-wrap;
+    word-break: break-all;
+    max-height: 220px;
+    overflow: auto;
+    user-select: text;
+}

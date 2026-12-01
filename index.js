@@ -1,7 +1,8 @@
 /**
- * AML (Auto Memory Lorebook) —— 自动记忆世界书 v1.6.0
+ * AML (Auto Memory Lorebook) —— 自动记忆世界书 v1.6.1
  * 每隔 N 轮对话，让 AI 在后台总结关键内容，写入（或新建）一本记忆世界书。
  *
+ * 【v1.6.1 关键改动】诊断信息改为弹窗 + 设置面板内常驻显示（移动端斜杠命令回显常不显示）。
  * 【v1.6.0 关键改动】兼容移动端客户端不同的消息字段名，新增 /aml-debug 诊断命令。
  * 【v1.5.0 关键改动】每个会话（聊天）使用独立的世界书，互不串记忆。
  * 【v1.4.0 关键改动】彻底移除所有静态 import，全部 API 通过 SillyTavern.getContext() 获取。
@@ -24,7 +25,7 @@ function getST() {
 // ---------------------------------------------------------------------------
 const MODULE_NAME = 'aml';
 const LEGACY_MODULE_NAME = 'auto_memory_lorebook';  // 迁移旧设置用
-const PLUGIN_VERSION = '1.6.0';
+const PLUGIN_VERSION = '1.6.1';
 const COUNT_KEY = 'aml_roundCount';
 const LEGACY_COUNT_KEY = 'autoMemory_roundCount';  // 迁移旧计数用
 const ROLLING_COMMENT = '💾 AML·滚动摘要';
@@ -75,6 +76,37 @@ function notify(level, msg) {
         try { return toastr[level](msg); } catch (_) { /* ignore */ }
     }
     console.log('[AML]', msg);
+}
+
+/**
+ * 把一段诊断/状态文本"可见地"呈现出来。
+ * 斜杠命令的 return 值在手机端常被吞掉，所以这里同时做三件事：
+ *   1) 写进设置面板的 #aml_diag 区域（常驻，随时可看）
+ *   2) console.log（电脑端开发者工具可看）
+ *   3) toast 弹窗（timeOut 拉长，尽量让人看到）
+ */
+function showDiag(text) {
+    const full = `----- AML v${PLUGIN_VERSION} 诊断 -----\n${text}`;
+    // 1) 面板常驻区域
+    if (typeof jQuery !== 'undefined') {
+        const $d = jQuery('#aml_diag');
+        if ($d.length) $d.text(full);
+    }
+    // 2) 控制台
+    console.log(full);
+    // 3) 弹窗（尽量长驻 + 可点击关闭）
+    try {
+        const c = getST();
+        const t = c?.toastr || (typeof toastr !== 'undefined' ? toastr : null);
+        if (t && typeof t.info === 'function') {
+            t.info(String(text).replace(/\n/g, '<br>'), `AML v${PLUGIN_VERSION}`, {
+                timeOut: 20000, extendedTimeOut: 0, closeButton: true, progressBar: true,
+                escapeHtml: false,
+            });
+        } else if (typeof alert === 'function') {
+            alert(full);
+        }
+    } catch (_) { /* ignore */ }
 }
 
 // ---------------------------------------------------------------------------
@@ -455,7 +487,9 @@ function registerSlashCommands() {
         const panelOK = (typeof jQuery !== 'undefined' && jQuery('#aml_settings').length > 0)
             || (typeof document !== 'undefined' && !!document.getElementById('aml_settings'));
         const book = resolveBookName(s);
-        return `AML v${PLUGIN_VERSION} 已加载 ✅ | 面板: ${panelOK ? '已注入' : '未注入(重试中)'} | 当前会话世界书: ${book} | 每 ${s.interval} 轮总结`;
+        const text = `AML v${PLUGIN_VERSION} 已加载 ✅ | 面板: ${panelOK ? '已注入' : '未注入(重试中)'} | 当前会话世界书: ${book} | 每 ${s.interval} 轮总结`;
+        showDiag(text);
+        return text;
     };
     // 诊断：暴露会话消息结构，定位"读不到对话内容"问题
     const debugCallback = () => {
@@ -469,7 +503,7 @@ function registerSlashCommands() {
         });
         const dialogueLen = getRecentDialogue(30).length;
         const meta = c.chatMetadata || {};
-        return [
+        const text = [
             `AML 诊断 v${PLUGIN_VERSION}`,
             `chat来源: ${Array.isArray(c.chat) ? 'getContext.chat' : (typeof chat !== 'undefined' ? '全局chat' : '无')}`,
             `消息条数: ${list.length}`,
@@ -477,6 +511,8 @@ function registerSlashCommands() {
             `计数(${COUNT_KEY}): ${meta[COUNT_KEY] ?? 0}`,
             `最近3条: ${head.join(' || ')}`,
         ].join('\n');
+        showDiag(text);
+        return text;
     };
     try {
         const Parser = c.SlashCommandParser || (typeof SlashCommandParser !== 'undefined' ? SlashCommandParser : null);
@@ -536,6 +572,26 @@ function bindAllSettings($panel) {
     bindSetting($panel, 'summaryPrompt', 'summaryPrompt');
     bindSetting($panel, 'mode', 'mode');
     $panel.find('#aml_summarize_now').off('click').on('click', async () => { await doSummarize(true); });
+    $panel.find('#aml_show_diag').off('click').on('click', () => {
+        const c = getST() || {};
+        const list = Array.isArray(c.chat) ? c.chat : (typeof chat !== 'undefined' && Array.isArray(chat) ? chat : []);
+        const head = list.slice(-3).map((m) => {
+            if (!m || typeof m !== 'object') return String(m);
+            const keys = Object.keys(m).join(',');
+            const txt = extractMessageText(m);
+            return `{字段:[${keys}] 文本:${txt ? txt.slice(0, 30) : '(空)'} is_user:${m.is_user} role:${m.role || '-'}}`;
+        });
+        const dialogueLen = getRecentDialogue(30).length;
+        const meta = c.chatMetadata || {};
+        showDiag([
+            `AML 诊断 v${PLUGIN_VERSION}`,
+            `chat来源: ${Array.isArray(c.chat) ? 'getContext.chat' : (typeof chat !== 'undefined' ? '全局chat' : '无')}`,
+            `消息条数: ${list.length}`,
+            `可读文本总长: ${dialogueLen}`,
+            `计数(${COUNT_KEY}): ${meta[COUNT_KEY] ?? 0}`,
+            `最近3条: ${head.join(' || ')}`,
+        ].join('\n'));
+    });
     refreshBookHint($panel);
 }
 
@@ -601,8 +657,11 @@ function injectSettingsUI() {
                 <label class="am-label">摘要提示词：<textarea id="aml_summaryPrompt" rows="9" class="am-textarea"></textarea></label>
                 <div class="am-actions">
                     <button id="aml_summarize_now" class="menu_button">立即总结一次</button>
-                    <span class="am-hint">或输入斜杠命令 /aml</span>
+                    <button id="aml_show_diag" class="menu_button">查看诊断</button>
+                    <span class="am-hint">或输入斜杠命令 /aml-debug</span>
                 </div>
+                <div class="am-hint" style="margin-top:8px">诊断输出（会显示在这里，不用找弹窗）：</div>
+                <pre id="aml_diag" class="am-diag">尚未运行诊断。点上方「查看诊断」或输入 /aml-debug。</pre>
             </div>
         </div>`);
 
