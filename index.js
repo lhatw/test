@@ -1,7 +1,8 @@
 /**
- * AML (Auto Memory Lorebook) —— 自动记忆世界书 v1.6.1
+ * AML (Auto Memory Lorebook) —— 自动记忆世界书 v1.6.2
  * 每隔 N 轮对话，让 AI 在后台总结关键内容，写入（或新建）一本记忆世界书。
  *
+ * 【v1.6.2 关键改动】兼容酒馆标准消息字段 mes（此前只认 message/content/text/body/value，导致读不到对话文本）。
  * 【v1.6.1 关键改动】诊断信息改为弹窗 + 设置面板内常驻显示（移动端斜杠命令回显常不显示）。
  * 【v1.6.0 关键改动】兼容移动端客户端不同的消息字段名，新增 /aml-debug 诊断命令。
  * 【v1.5.0 关键改动】每个会话（聊天）使用独立的世界书，互不串记忆。
@@ -25,7 +26,7 @@ function getST() {
 // ---------------------------------------------------------------------------
 const MODULE_NAME = 'aml';
 const LEGACY_MODULE_NAME = 'auto_memory_lorebook';  // 迁移旧设置用
-const PLUGIN_VERSION = '1.6.1';
+const PLUGIN_VERSION = '1.6.2';
 const COUNT_KEY = 'aml_roundCount';
 const LEGACY_COUNT_KEY = 'autoMemory_roundCount';  // 迁移旧计数用
 const ROLLING_COMMENT = '💾 AML·滚动摘要';
@@ -295,8 +296,8 @@ function resolveBookName(settings) {
 // 从一条消息对象里尽力取出文本（兼容不同客户端的字段名）
 function extractMessageText(m) {
     if (!m || typeof m !== 'object') return '';
-    // 标准 SillyTavern 用 message；部分移动端/第三方用 content / text / body
-    for (const key of ['message', 'content', 'text', 'body', 'value']) {
+    // 标准 SillyTavern 消息正文在 mes；同时兼容 message / content / text / body / value
+    for (const key of ['mes', 'message', 'content', 'text', 'body', 'value']) {
         const v = m[key];
         if (typeof v === 'string' && v.trim()) return v;
     }

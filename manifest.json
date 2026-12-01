@@ -1,10 +1,10 @@
 {
-    "display_name": "AML v1.6.1",
+    "display_name": "AML v1.6.2",
     "loading_order": 100,
     "js": "index.js",
     "css": "style.css",
     "author": "Personal use",
-    "version": "1.6.1",
+    "version": "1.6.2",
     "minimum_client_version": "1.11.0",
     "homePage": "",
     "auto_update": false
