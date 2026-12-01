@@ -1,7 +1,8 @@
 /**
- * AML (Auto Memory Lorebook) —— 自动记忆世界书 v1.5.0
+ * AML (Auto Memory Lorebook) —— 自动记忆世界书 v1.6.0
  * 每隔 N 轮对话，让 AI 在后台总结关键内容，写入（或新建）一本记忆世界书。
  *
+ * 【v1.6.0 关键改动】兼容移动端客户端不同的消息字段名，新增 /aml-debug 诊断命令。
  * 【v1.5.0 关键改动】每个会话（聊天）使用独立的世界书，互不串记忆。
  * 【v1.4.0 关键改动】彻底移除所有静态 import，全部 API 通过 SillyTavern.getContext() 获取。
  *   原因：静态 import 的相对/绝对路径会随扩展安装目录、客户端加载方式不同而失效，
@@ -23,7 +24,7 @@ function getST() {
 // ---------------------------------------------------------------------------
 const MODULE_NAME = 'aml';
 const LEGACY_MODULE_NAME = 'auto_memory_lorebook';  // 迁移旧设置用
-const PLUGIN_VERSION = '1.5.0';
+const PLUGIN_VERSION = '1.6.0';
 const COUNT_KEY = 'aml_roundCount';
 const LEGACY_COUNT_KEY = 'autoMemory_roundCount';  // 迁移旧计数用
 const ROLLING_COMMENT = '💾 AML·滚动摘要';
@@ -259,20 +260,54 @@ function resolveBookName(settings) {
     return parts.join('_');
 }
 
+// 从一条消息对象里尽力取出文本（兼容不同客户端的字段名）
+function extractMessageText(m) {
+    if (!m || typeof m !== 'object') return '';
+    // 标准 SillyTavern 用 message；部分移动端/第三方用 content / text / body
+    for (const key of ['message', 'content', 'text', 'body', 'value']) {
+        const v = m[key];
+        if (typeof v === 'string' && v.trim()) return v;
+    }
+    // 兼容数组式内容（如 content: [{type:'text', text:'...'}]）
+    if (Array.isArray(m.content)) {
+        const parts = m.content
+            .map((p) => (typeof p === 'string' ? p : (p?.text || p?.content || '')))
+            .filter(Boolean);
+        if (parts.length) return parts.join('\n');
+    }
+    return '';
+}
+
+// 判断一条消息是否来自用户（兼容 is_user / role / sender 等字段）
+function isUserMessage(m, c) {
+    if (!m || typeof m !== 'object') return false;
+    if (typeof m.is_user === 'boolean') return m.is_user;
+    if (typeof m.user === 'boolean') return m.user;
+    const role = String(m.role || m.sender || '').toLowerCase();
+    if (role === 'user' || role === 'human') return true;
+    if (role === 'assistant' || role === 'model' || role === 'char') return false;
+    const name = String(m.name || m.sender_name || '');
+    const name1Val = c?.name1 || (typeof name1 !== 'undefined' ? name1 : '');
+    return !!name1Val && name === name1Val;
+}
+
 function getRecentDialogue(maxMessages) {
     const c = getST() || {};
     const list = Array.isArray(c.chat) ? c.chat : (typeof chat !== 'undefined' && Array.isArray(chat) ? chat : []);
     const recent = list.slice(-Math.max(1, maxMessages));
     const who = (m) => {
-        const name1Val = c.name1 || (typeof name1 !== 'undefined' ? name1 : '用户');
-        if (m.is_user) return name1Val || '用户';
+        if (isUserMessage(m, c)) return c.name1 || (typeof name1 !== 'undefined' ? name1 : '用户') || '用户';
+        if (m.name) return m.name;
         const chars = c.characters || (typeof characters !== 'undefined' ? characters : []);
         const cid = c.characterId;
-        return m.name || chars?.[cid]?.name || '角色';
+        return chars?.[cid]?.name || '角色';
     };
     return recent
-        .map((m) => `${who(m)}: ${stripHtml(m.message)}`)
-        .filter((line) => !line.endsWith(': '))
+        .map((m) => {
+            const text = stripHtml(extractMessageText(m));
+            return text ? `${who(m)}: ${text}` : '';
+        })
+        .filter(Boolean)
         .join('\n');
 }
 
@@ -422,6 +457,27 @@ function registerSlashCommands() {
         const book = resolveBookName(s);
         return `AML v${PLUGIN_VERSION} 已加载 ✅ | 面板: ${panelOK ? '已注入' : '未注入(重试中)'} | 当前会话世界书: ${book} | 每 ${s.interval} 轮总结`;
     };
+    // 诊断：暴露会话消息结构，定位"读不到对话内容"问题
+    const debugCallback = () => {
+        const c = getST() || {};
+        const list = Array.isArray(c.chat) ? c.chat : (typeof chat !== 'undefined' && Array.isArray(chat) ? chat : []);
+        const head = list.slice(-3).map((m) => {
+            if (!m || typeof m !== 'object') return String(m);
+            const keys = Object.keys(m).join(',');
+            const txt = extractMessageText(m);
+            return `{字段:[${keys}] 文本:${txt ? txt.slice(0, 30) : '(空)'} is_user:${m.is_user} role:${m.role || '-'}}`;
+        });
+        const dialogueLen = getRecentDialogue(30).length;
+        const meta = c.chatMetadata || {};
+        return [
+            `AML 诊断 v${PLUGIN_VERSION}`,
+            `chat来源: ${Array.isArray(c.chat) ? 'getContext.chat' : (typeof chat !== 'undefined' ? '全局chat' : '无')}`,
+            `消息条数: ${list.length}`,
+            `可读文本总长: ${dialogueLen}`,
+            `计数(${COUNT_KEY}): ${meta[COUNT_KEY] ?? 0}`,
+            `最近3条: ${head.join(' || ')}`,
+        ].join('\n');
+    };
     try {
         const Parser = c.SlashCommandParser || (typeof SlashCommandParser !== 'undefined' ? SlashCommandParser : null);
         const Cmd = c.SlashCommand || (typeof SlashCommand !== 'undefined' ? SlashCommand : null);
@@ -438,9 +494,15 @@ function registerSlashCommands() {
                 callback: statusCallback,
                 helpString: 'AML：诊断插件加载与面板状态。',
             }));
+            Parser.addCommandObject(Cmd.fromProps({
+                name: 'aml-debug',
+                callback: debugCallback,
+                helpString: 'AML：诊断会话消息结构（排查读不到对话的问题）。',
+            }));
         } else if (typeof c.registerSlashCommand === 'function') {
             c.registerSlashCommand('aml', summarizeCallback, 'AML：立即总结。');
             c.registerSlashCommand('aml-status', statusCallback, 'AML：诊断状态。');
+            c.registerSlashCommand('aml-debug', debugCallback, 'AML：诊断会话结构。');
         }
     } catch (err) {
         console.warn('[AML] 斜杠命令注册失败（不影响自动总结）：', err);
