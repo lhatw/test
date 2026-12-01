@@ -15,7 +15,13 @@
 
 ## 安装
 
-方式一（推荐）：在酒馆"扩展 → 安装扩展"中输入本仓库地址。
+方式一（推荐·一键安装）：在酒馆"扩展 → 安装扩展"中输入以下仓库地址：
+
+```
+https://github.com/lhatw/test
+```
+
+> 装好后可在 GitHub 仓库 Settings 里把 `test` 改名为 `auto-memory-lorebook`，改名后用新地址安装即可。
 
 方式二（本地）：把整个 `auto-memory-lorebook` 文件夹放到：
 - 当前用户：`data/<你的用户名>/extensions/auto-memory-lorebook/`
