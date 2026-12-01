@@ -1,7 +1,8 @@
 /**
- * AML (Auto Memory Lorebook) —— 自动记忆世界书 v1.4.0
+ * AML (Auto Memory Lorebook) —— 自动记忆世界书 v1.5.0
  * 每隔 N 轮对话，让 AI 在后台总结关键内容，写入（或新建）一本记忆世界书。
  *
+ * 【v1.5.0 关键改动】每个会话（聊天）使用独立的世界书，互不串记忆。
  * 【v1.4.0 关键改动】彻底移除所有静态 import，全部 API 通过 SillyTavern.getContext() 获取。
  *   原因：静态 import 的相对/绝对路径会随扩展安装目录、客户端加载方式不同而失效，
  *   导致整个模块加载失败（表现为"加载失败: [object Event]" / 指令查无 / 面板不出现）。
@@ -22,7 +23,7 @@ function getST() {
 // ---------------------------------------------------------------------------
 const MODULE_NAME = 'aml';
 const LEGACY_MODULE_NAME = 'auto_memory_lorebook';  // 迁移旧设置用
-const PLUGIN_VERSION = '1.4.0';
+const PLUGIN_VERSION = '1.5.0';
 const COUNT_KEY = 'aml_roundCount';
 const LEGACY_COUNT_KEY = 'autoMemory_roundCount';  // 迁移旧计数用
 const ROLLING_COMMENT = '💾 AML·滚动摘要';
@@ -49,6 +50,7 @@ const DEFAULTS = Object.freeze({
     enabled: true,
     interval: 3,
     worldBookName: 'AML',
+    perChatBook: true,      // 每个会话使用独立世界书（v1.5.0 新增，默认开启）
     autoBind: true,
     mode: 'rolling',        // rolling | append
     constant: true,
@@ -214,6 +216,49 @@ function stripHtml(text) {
         .trim();
 }
 
+/**
+ * 生成当前会话专属的世界书名。
+ * 格式：AML_<角色名>_<会话ID后缀>，保证不同会话互不串记忆。
+ * 关闭 perChatBook 时退回统一名（供老用户/特殊需求使用）。
+ */
+function resolveBookName(settings) {
+    const base = String(settings.worldBookName || 'AML').trim() || 'AML';
+    if (!settings.perChatBook) return base;
+
+    const c = getST() || {};
+    // 会话 ID（群聊用 chat_id，单聊用角色卡的 chat 文件名）
+    let chatId = '';
+    try {
+        if (typeof c.getCurrentChatId === 'function') chatId = String(c.getCurrentChatId() || '');
+    } catch (_) { /* ignore */ }
+    if (!chatId && c.chatId) chatId = String(c.chatId);
+
+    // 角色名（群聊用群名）
+    let label = '';
+    const chars = c.characters || (typeof characters !== 'undefined' ? characters : []);
+    const cid = c.characterId;
+    if (c.groupId) {
+        const groups = c.groups || [];
+        const g = groups.find((x) => x && String(x.id) === String(c.groupId));
+        label = g?.name || 'group';
+    } else if (cid !== undefined && chars?.[cid]) {
+        label = chars[cid].name || 'char';
+    }
+
+    // 清洗非法文件名字符，取会话 ID 尾部 8 位保证唯一又不过长
+    const clean = (s) => String(s || '').replace(/[\\/:*?"<>|\s]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 24);
+    const tail = chatId ? clean(chatId).slice(-8) : '';
+    const parts = [clean(base), clean(label), tail].filter(Boolean);
+
+    // 若拿不到会话信息，退回带时间戳的兜底名，避免所有会话共用一个
+    if (parts.length <= 1) {
+        const c2 = getST();
+        const cid2 = c2?.chatId || (typeof c2?.getCurrentChatId === 'function' ? c2.getCurrentChatId() : '');
+        return `${base}_${clean(String(cid2 || 'session')).slice(-10)}`;
+    }
+    return parts.join('_');
+}
+
 function getRecentDialogue(maxMessages) {
     const c = getST() || {};
     const list = Array.isArray(c.chat) ? c.chat : (typeof chat !== 'undefined' && Array.isArray(chat) ? chat : []);
@@ -282,7 +327,7 @@ async function doSummarize(manual = false) {
 
     isSummarizing = true;
     try {
-        const bookName = String(settings.worldBookName || 'AML').trim() || 'AML';
+        const bookName = resolveBookName(settings);
         const dialogue = getRecentDialogue(settings.maxMessages);
         if (!dialogue) {
             if (manual) notify('warning', '没有可总结的对话内容。');
@@ -374,7 +419,8 @@ function registerSlashCommands() {
         const s = getSettings();
         const panelOK = (typeof jQuery !== 'undefined' && jQuery('#aml_settings').length > 0)
             || (typeof document !== 'undefined' && !!document.getElementById('aml_settings'));
-        return `AML v${PLUGIN_VERSION} 已加载 ✅ | 设置面板: ${panelOK ? '已注入' : '未注入(重试中)'} | 目标世界书: ${s.worldBookName} | 每 ${s.interval} 轮总结`;
+        const book = resolveBookName(s);
+        return `AML v${PLUGIN_VERSION} 已加载 ✅ | 面板: ${panelOK ? '已注入' : '未注入(重试中)'} | 当前会话世界书: ${book} | 每 ${s.interval} 轮总结`;
     };
     try {
         const Parser = c.SlashCommandParser || (typeof SlashCommandParser !== 'undefined' ? SlashCommandParser : null);
@@ -404,7 +450,7 @@ function registerSlashCommands() {
 // ---------------------------------------------------------------------------
 // 设置面板
 // ---------------------------------------------------------------------------
-function bindSetting($root, id, key) {
+function bindSetting($root, id, key, onChange) {
     const el = $root.find(`#aml_${id}`);
     const s = getSettings();
     if (el.attr('type') === 'checkbox') el.prop('checked', !!s[key]);
@@ -413,19 +459,29 @@ function bindSetting($root, id, key) {
         const val = el.attr('type') === 'checkbox' ? el.prop('checked') : el.val();
         s[key] = val;
         saveSettings();
+        if (typeof onChange === 'function') onChange($root);
     });
 }
 
 function bindAllSettings($panel) {
     bindSetting($panel, 'enabled', 'enabled');
     bindSetting($panel, 'interval', 'interval');
-    bindSetting($panel, 'worldBookName', 'worldBookName');
+    bindSetting($panel, 'worldBookName', 'worldBookName', refreshBookHint);
+    bindSetting($panel, 'perChatBook', 'perChatBook', refreshBookHint);
     bindSetting($panel, 'autoBind', 'autoBind');
     bindSetting($panel, 'constant', 'constant');
     bindSetting($panel, 'maxMessages', 'maxMessages');
     bindSetting($panel, 'summaryPrompt', 'summaryPrompt');
     bindSetting($panel, 'mode', 'mode');
     $panel.find('#aml_summarize_now').off('click').on('click', async () => { await doSummarize(true); });
+    refreshBookHint($panel);
+}
+
+function refreshBookHint($panel) {
+    if (typeof jQuery === 'undefined') return;
+    const $root = $panel || jQuery('#aml_settings');
+    const el = $root.find('#aml_currentBook');
+    if (el.length) el.text('当前会话世界书：' + resolveBookName(getSettings()));
 }
 
 function injectSettingsUI() {
@@ -468,7 +524,9 @@ function injectSettingsUI() {
                 <div class="am-hint">每隔 N 轮对话，让 AI 在后台总结要点并写入记忆世界书（消耗额外 token）。</div>
                 <label class="am-label"><input type="checkbox" id="aml_enabled"> 启用自动记忆</label>
                 <label class="am-label">触发轮数：<input type="number" id="aml_interval" min="1" max="50" style="width:5em"></label>
-                <label class="am-label">世界书名：<input type="text" id="aml_worldBookName"></label>
+                <label class="am-label"><input type="checkbox" id="aml_perChatBook"> 每个会话独立世界书（推荐，互不串记忆）</label>
+                <label class="am-label">世界书前缀：<input type="text" id="aml_worldBookName"></label>
+                <div class="am-hint" id="aml_currentBook">当前会话世界书：—</div>
                 <label class="am-label">记忆模式：
                     <select id="aml_mode">
                         <option value="rolling">滚动摘要（单条，持续更新，推荐）</option>
@@ -508,7 +566,7 @@ function init() {
     c.eventSource.on(c.eventTypes.GENERATION_ENDED, onGenerationEnded);
     registerSlashCommands();
     injectSettingsUI();
-    console.log(`[AML] v${PLUGIN_VERSION} 已加载：每 ${getSettings().interval} 轮总结一次，目标世界书「${getSettings().worldBookName}」。`);
+    console.log(`[AML] v${PLUGIN_VERSION} 已加载：每 ${getSettings().interval} 轮总结一次，当前会话世界书「${resolveBookName(getSettings())}」。`);
 }
 
 // 多个时机尝试初始化，取先成功者
